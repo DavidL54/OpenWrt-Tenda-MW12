@@ -1,0 +1,126 @@
+--- a/target/linux/realtek/files-6.18/drivers/phy/realtek/phy-rtk-pcie.c
++++ b/target/linux/realtek/files-6.18/drivers/phy/realtek/phy-rtk-pcie.c
+@@ -55,6 +55,9 @@
+ 	struct phy_data gen1_param[MAX_PCIE_PHY_DATA_SIZE];
+ 	struct phy_data gen2_param[MAX_PCIE_PHY_DATA_SIZE];
+ 	bool do_toggle;
++	bool enable_ltssm;
++	u32 write_delay_us;
++	u32 mdio_enable_bits;
+ 	u32 mdio_reset_bit;
+ 	u32 disable_bit;
+ };
+@@ -98,7 +101,11 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	return rtk_phy_poll_done_and_delay(rtk_phy->regmap);
++	ret = rtk_phy_poll_done_and_delay(rtk_phy->regmap);
++	if (!ret && rtk_phy->phy_cfg->write_delay_us)
++		usleep_range(rtk_phy->phy_cfg->write_delay_us,
++			     rtk_phy->phy_cfg->write_delay_us + 100);
++	return ret;
+ }
+ 
+ static int rtk_phy_read(struct rtk_phy *rtk_phy, u8 page, u8 addr, u16 *data)
+@@ -154,6 +161,13 @@
+ 	const struct phy_cfg *phy_cfg = rtk_phy->phy_cfg;
+ 	int ret, i = 0;
+ 
++	/* Stock MW12 port0 also selects bit30 before the MDIO reset. */
++	if (phy_cfg->mdio_enable_bits) {
++		ret = regmap_set_bits(rtk_phy->pcie_misc_map, 0, phy_cfg->mdio_enable_bits);
++		if (ret)
++			return ret;
++	}
++
+ 	/* PCIE phy mdio reset */
+ 	ret = regmap_clear_bits(rtk_phy->pcie_misc_map, 0, phy_cfg->disable_bit);
+ 	if (ret)
+@@ -175,7 +189,9 @@
+ 	usleep_range(10000, 11000);
+ 
+ 	/* Pulse the active-low PCIe PHY reset bit to software reset the PHY */
+-	ret = regmap_clear_bits(rtk_phy->regmap, PCIE_PHY_POWER_CTRL_REG, PHY_RESET_BIT);
++	ret = regmap_update_bits(rtk_phy->regmap, PCIE_PHY_POWER_CTRL_REG,
++				 PHY_RESET_BIT | (phy_cfg->enable_ltssm ? ENABLE_LTSSM_BIT : 0),
++				 phy_cfg->enable_ltssm ? ENABLE_LTSSM_BIT : 0);
+ 	if (ret)
+ 		goto err_assert_phy_reset;
+ 
+@@ -379,7 +395,75 @@
+ 	.disable_bit = PCIE_PHY_CTRL_DIS1,
+ };
+ 
++
++/* Experimental MW12 rev-A tables from the verified stock kernel. */
++static const struct phy_cfg tenda_mw12_pcie0_phy_cfg = {
++	.gen1_param = {
++		{0x0, 0x00, 0x4008},
++		{0x0, 0x01, 0xa812},
++		{0x0, 0x02, 0x6042},
++		{0x0, 0x04, 0x5000},
++		{0x0, 0x05, 0x230a},
++		{0x0, 0x06, 0x0011},
++		{0x0, 0x09, 0x520c},
++		{0x0, 0x0a, 0xc670},
++		{0x0, 0x0b, 0xb905},
++		{0x0, 0x0d, 0xef16},
++		{0x0, 0x0e, 0x0000},
++		{0x1, 0x00, 0x9499},
++		{0x1, 0x01, 0x66aa},
++		{0x1, 0x07, 0x011a},
++		{0x0, 0x09, 0x500c},
++		{0x0, 0x09, 0x520c},
++		{0x2, 0x00, 0x4008},
++		{0x2, 0x01, 0xa811},
++		{0x2, 0x02, 0x6042},
++		{0x2, 0x04, 0x5000},
++		{0x2, 0x05, 0x230a},
++		{0x2, 0x06, 0x0011},
++		{0x2, 0x0a, 0xc670},
++		{0x2, 0x0b, 0xb905},
++		{0x2, 0x0d, 0xef16},
++		{0x2, 0x0e, 0x0000},
++		{0x2, 0x0f, 0x000c},
++		{0x3, 0x00, 0x94aa},
++		{0x3, 0x01, 0x88ff},
++		{0x3, 0x02, 0x0093},
++		{0x3, 0x07, 0x011a},
++		{0x3, 0x0f, 0x65bd},
++		{0x2, 0x09, 0x500c},
++		{0x2, 0x09, 0x520c},
++	},
++	.do_toggle = false,
++	.enable_ltssm = true,
++	.write_delay_us = 1000,
++	.mdio_enable_bits = BIT(30),
++	.mdio_reset_bit = PCIE_PHY_CTRL_MDRST0,
++	.disable_bit = PCIE_PHY_CTRL_DIS0,
++};
++
++static const struct phy_cfg tenda_mw12_pcie1_phy_cfg = {
++	.gen1_param = {
++		{0x0, 0x00, 0x8a50},
++		{0x0, 0x02, 0x26f9},
++		{0x0, 0x03, 0x6bcd},
++		{0x0, 0x06, 0x1088},
++		{0x0, 0x09, 0x6303},
++		{0x0, 0x0b, 0x0009},
++		{0x0, 0x0c, 0x0800},
++		{0x1, 0x00, 0x0105},
++		{0x1, 0x01, 0x1000},
++	},
++	.do_toggle = false,
++	.enable_ltssm = true,
++	.write_delay_us = 1000,
++	.mdio_reset_bit = PCIE_PHY_CTRL_MDRST1,
++	.disable_bit = PCIE_PHY_CTRL_DIS1,
++};
++
+ static const struct of_device_id rtk_pcie_phy_dt_match[] = {
++	{ .compatible = "tenda,mw12-pcie0-phy", .data = &tenda_mw12_pcie0_phy_cfg },
++	{ .compatible = "tenda,mw12-pcie1-phy", .data = &tenda_mw12_pcie1_phy_cfg },
+ 	{ .compatible = "realtek,rtl9607c-revA-gen1x1-pcie-phy", .data = &rtl9607c_revA_gen1x1_phy_cfg },
+ 	{ .compatible = "realtek,rtl9607c-revA-gen2x1-pcie-phy", .data = &rtl9607c_revA_gen2x1_phy_cfg },
+ 	{ .compatible = "realtek,rtl9607c-revB-gen1x1-pcie-phy", .data = &rtl9607c_revB_gen1x1_phy_cfg },

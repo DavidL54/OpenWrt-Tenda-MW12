@@ -1,0 +1,25 @@
+OpenWrt MW12 source preview
+
+This repository contains source components and patches, not a complete firmware
+distribution. It is not an official OpenWrt release or a Tenda product.
+
+OpenWrt baseline:
+https://github.com/openwrt/openwrt.git
+Revision recorded in sources.lock.json. OpenWrt's COPYING and per-file licenses
+apply to derived code. The complete GPL version 2 text is in LICENSE.
+
+RTL8XXXU:
+Linux/OpenWrt mac80211 backports driver, with MW12-specific modifications.
+Original copyright and author notices are retained in each source file.
+SPDX-License-Identifier: GPL-2.0-only
+
+RTL8812FE / rtl8192cd:
+Patches apply to the rtl8192cd source in the public GP3000 source repository:
+https://github.com/jameywine/GPL-for-GP3000.git
+Commit: 5090fbcb6ba743dd7b1314811ef557bad0460147
+Path: linux-5.10.x/drivers/net/wireless/realtek/rtl8192cd
+Original Realtek and other upstream notices must be retained when reconstructing
+or redistributing that source. This repository does not relicense vendor code.
+
+No device-specific firmware dump, radio calibration, SSH key, network credential,
+or traffic capture is part of this source distribution.

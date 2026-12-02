@@ -1,0 +1,119 @@
+--- a/drivers/net/ethernet/realtek/rtl960x_gmac.c
++++ b/drivers/net/ethernet/realtek/rtl960x_gmac.c
+@@ -85,6 +85,16 @@
+ module_param(tx_sg_tag_all, bool, 0644);
+ MODULE_PARM_DESC(tx_sg_tag_all, "Copy CPU-tag sidebands to every descriptor of an SG probe");
+ 
++/* RAM-only RX experiment, selectable between polls without ring reset. */
++static bool rx_napi_alloc;
++module_param(rx_napi_alloc, bool, 0644);
++MODULE_PARM_DESC(rx_napi_alloc, "Use the NAPI SKB cache for RX refill, preserving DMA alignment");
++
++enum rtl960x_rx_alloc_stat {
++	RX_ALLOC_NAPI, RX_ALLOC_NETDEV, RX_ALLOC_FAILED,
++	RX_ALLOC_BAD_GEOMETRY, RX_ALLOC_DMA_ERRORS, RX_ALLOC_STATS_COUNT
++};
++
+ enum rtl960x_tx_stat {
+ 	TX_SUBMITTED, TX_POLL_WRITES, TX_POLL_DEFERRED, TX_POLL_FALLBACK,
+ 	TX_POLL_ERRORS, TX_POLL_DIRECT, TX_POLL_MMIO, TX_SG_PACKETS, TX_SG_DESCRIPTORS, TX_DMA_MAP_ERRORS, TX_SG_LINEARIZED, TX_RECLAIMED_DESC, TX_SG_RETURNED_PAGES, TX_META_MISSING, TX_META_INVALID, TX_POLL_STATS_COUNT
+@@ -124,6 +134,8 @@
+ 	u64 tx_poll_stats[TX_POLL_STATS_COUNT];
+ 	u32 tx_sg_last_opts1;
+ 	struct metadata_dst *dsa_meta[RTL960X_CPU_PORT];
++	/* One NAPI writer; u32 READ_ONCE readers on this32-bit target. */
++	u32 rx_alloc_stats[RX_ALLOC_STATS_COUNT];
+ };
+ 
+ /*
+@@ -345,10 +357,52 @@
+ 	regmap_set_bits(priv->map16, GMAC_IMR, INTR_NAPI);
+ }
+ 
++/* Called only from the RX NAPI poll; ring initialization stays unchanged. */
++static struct sk_buff *rtl960x_gmac_alloc_rx(struct rtl960x_gmac *priv,
++					  bool use_napi)
++{
++	struct sk_buff *skb;
++
++	BUILD_BUG_ON(NET_IP_ALIGN >= RX_BUF_SIZE);
++	if (!use_napi) {
++		skb = netdev_alloc_skb(priv->dev, RX_BUF_SIZE);
++		if (skb)
++			priv->rx_alloc_stats[RX_ALLOC_NETDEV]++;
++		else
++			priv->rx_alloc_stats[RX_ALLOC_FAILED]++;
++		return skb;
++	}
++
++	/* napi_alloc_skb adds NET_IP_ALIGN itself. Subtract it from the
++	 * request, then rewind the EMPTY buffer's data and tail, preserving
++	 * exactly the existing allocation size and NET_SKB_PAD DMA base.
++	 * The hardware RX_SHIFT=2 and later skb_reserve(RX_SHIFT) stay intact.
++	 */
++	skb = napi_alloc_skb(&priv->napi, RX_BUF_SIZE - NET_IP_ALIGN);
++	if (!skb) {
++		priv->rx_alloc_stats[RX_ALLOC_FAILED]++;
++		return NULL;
++	}
++	if (WARN_ON_ONCE(skb->len || skb_headroom(skb) < NET_IP_ALIGN))
++		goto invalid;
++	skb_reserve(skb, -NET_IP_ALIGN);
++	if (WARN_ON_ONCE(skb_tailroom(skb) < RX_BUF_SIZE ||
++			 !IS_ALIGNED((unsigned long)skb->data, L1_CACHE_BYTES)))
++		goto invalid;
++	priv->rx_alloc_stats[RX_ALLOC_NAPI]++;
++	return skb;
++
++invalid:
++	priv->rx_alloc_stats[RX_ALLOC_BAD_GEOMETRY]++;
++	dev_kfree_skb(skb);
++	return NULL;
++}
++
+ static int rtl960x_gmac_rx(struct rtl960x_gmac *priv, int budget)
+ {
+ 	struct net_device *dev = priv->dev;
+ 	bool dsa = netdev_uses_dsa(dev);
++	bool use_napi = READ_ONCE(rx_napi_alloc);
+ 	int done = 0;
+ 
+ 	while (done < budget) {
+@@ -387,7 +441,7 @@
+ 
+ 		len -= ETH_FCS_LEN;
+ 
+-		new_skb = netdev_alloc_skb(dev, RX_BUF_SIZE);
++		new_skb = rtl960x_gmac_alloc_rx(priv, use_napi);
+ 		if (!new_skb) {
+ 			dev->stats.rx_dropped++;
+ 			goto rearm_same;
+@@ -395,6 +449,7 @@
+ 		new_dma = dma_map_single(priv->dma_dev, new_skb->data, RX_BUF_SIZE,
+ 					 DMA_FROM_DEVICE);
+ 		if (dma_mapping_error(priv->dma_dev, new_dma)) {
++			priv->rx_alloc_stats[RX_ALLOC_DMA_ERRORS]++;
+ 			dev_kfree_skb(new_skb);
+ 			dev->stats.rx_dropped++;
+ 			goto rearm_same;
+@@ -884,7 +939,9 @@
+ 	"tx_submitted", "tx_poll_writes", "tx_poll_deferred", "tx_poll_fallback",
+ 	"tx_poll_errors", "tx_poll_direct", "tx_poll_mmio", "tx_sg_packets", "tx_sg_descriptors", "tx_dma_map_errors", "tx_sg_linearized", "tx_reclaimed_desc", "tx_sg_returned_pages",
+ 	"tx_meta_missing", "tx_meta_invalid", "io_cmd_readback",
+-	"tx_ring_head", "tx_ring_tail", "tx_sg_last_opts1"
++	"tx_ring_head", "tx_ring_tail", "tx_sg_last_opts1",
++	"rx_refill_napi", "rx_refill_netdev", "rx_alloc_failed",
++	"rx_alloc_bad_geometry", "rx_dma_map_errors"
+ };
+ 
+ static int rtl960x_gmac_get_sset_count(struct net_device *dev, int sset)
+@@ -914,6 +971,9 @@
+ 	data[TX_POLL_STATS_COUNT + 2] = priv->tx_tail;
+ 	data[TX_POLL_STATS_COUNT + 3] = priv->tx_sg_last_opts1;
+ 	spin_unlock_bh(&priv->tx_lock);
++	/* Independent counters, not an atomic multi-counter snapshot. */
++	for (unsigned int i = 0; i < RX_ALLOC_STATS_COUNT; i++)
++		data[TX_POLL_STATS_COUNT + 4 + i] = READ_ONCE(priv->rx_alloc_stats[i]);
+ }
+ 
+ static const struct ethtool_ops rtl960x_gmac_ethtool_ops = {

@@ -1,0 +1,41 @@
+--- observer/core.c
++++ mailbox-fixed/core.c
+@@ -69,7 +69,7 @@
+ MODULE_PARM_DESC(dma_agg_pages, "Set DMA aggregation pages (range 1-127, 0 to disable)");
+ 
+ 
+-/* Observation-only candidate, 2026-11-23. Global module-lifetime counters.
++/* Diagnostic counters + mailbox state guard candidate, 2026-11-23. Global module-lifetime counters.
+  * No device pointer is retained by a getter. Getters perform no device I/O,
+  * allocation, lock acquisition, reset, or counter clear. They are approximate
+  * multi-counter snapshots; individual values are atomic, not transactional.
+@@ -124,7 +124,7 @@
+ static atomic_t obs_h2c_polls = ATOMIC_INIT(0);
+ static atomic_t obs_h2c_busy_polls = ATOMIC_INIT(0);
+ static atomic_t obs_h2c_all_polls_busy = ATOMIC_INIT(0);
+-static atomic_t obs_h2c_legacy_ebusy = ATOMIC_INIT(0);
++static atomic_t obs_h2c_returned_ebusy = ATOMIC_INIT(0);
+ static atomic_t obs_h2c_proceeds_while_busy = ATOMIC_INIT(0);
+ static atomic_t obs_control_read_errors = ATOMIC_INIT(0);
+ static atomic_t obs_control_read_short = ATOMIC_INIT(0);
+@@ -249,7 +249,7 @@
+     used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_polls=%u ", (unsigned int)atomic_read(&obs_h2c_polls));
+     used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_busy_polls=%u ", (unsigned int)atomic_read(&obs_h2c_busy_polls));
+     used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_all_polls_busy=%u ", (unsigned int)atomic_read(&obs_h2c_all_polls_busy));
+-    used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_legacy_ebusy=%u ", (unsigned int)atomic_read(&obs_h2c_legacy_ebusy));
++    used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_returned_ebusy=%u ", (unsigned int)atomic_read(&obs_h2c_returned_ebusy));
+     used += scnprintf(buffer + used, PAGE_SIZE - used, "h2c_proceeds_while_busy=%u ", (unsigned int)atomic_read(&obs_h2c_proceeds_while_busy));
+     used += scnprintf(buffer + used, PAGE_SIZE - used, "\n");
+     return used;
+@@ -1268,8 +1268,9 @@
+ 	if (!obs_ready)
+ 		atomic_inc(&obs_h2c_all_polls_busy);
+ 
+-	if (!retry) {
+-		atomic_inc(&obs_h2c_legacy_ebusy);
++	/* Preserve the101-read limit; test mailbox state, not the decremented counter. */
++	if (val8 & BIT(mbox_nr)) {
++		atomic_inc(&obs_h2c_returned_ebusy);
+ 		dev_info(dev, "%s: Mailbox busy\n", __func__);
+ 		retval = -EBUSY;
+ 		goto error;

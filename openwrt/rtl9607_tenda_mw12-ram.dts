@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+// Experimental RAM-only bring-up. No flash access or board GPIO assignments.
+/dts-v1/;
+
+#include "rtl960x.dtsi"
+
+/ {
+	compatible = "tenda,mw12-ram", "realtek,rtl9607c-soc";
+	model = "Tenda MW12 (experimental RAM-only Ethernet test)";
+
+	cpus {
+		frequency = <900000000>;
+	};
+
+	chosen {
+		bootargs = "earlycon console=ttyS0,115200 maxcpus=1";
+		stdout-path = "serial0:115200n8";
+	};
+};
+
+// The clock value and UART mapping come from this unit's stock DTB.
+&uart0 {
+	/delete-property/ clocks;
+	clock-frequency = <197235200>;
+	status = "okay";
+};
+
+// Peripheral mappings must be validated independently before enabling them.
+&spi0 { status = "disabled"; };
+&snand { status = "disabled"; };
+&ecc0 { status = "disabled"; };
+&watchdog0 { status = "disabled"; };
+&gpio0 { status = "disabled"; };
+&gpio1 { status = "disabled"; };
+&gpio2 { status = "disabled"; };
+&pcie0 { status = "disabled"; };
+&pcie1 { status = "disabled"; };
+&pcie0_phy { status = "disabled"; };
+&pcie1_phy { status = "disabled"; };
+&gmac0 { status = "disabled"; };
+&gmac1 { status = "disabled"; };
+&gmac2 { status = "disabled"; };
+&switch0 {
+	status = "okay";
+	ethernet-ports {
+		SWITCH_PORT(0, 1, internal)
+		SWITCH_PORT(1, 2, internal)
+		SWITCH_PORT(2, 3, internal)
+		SWITCH_PORT(3, 4, internal)
+	};
+};
+&mdio_ctrl {
+	status = "okay";
+	PHY_C22(0, 0)
+	PHY_C22(1, 1)
+	PHY_C22(2, 2)
+	PHY_C22(3, 3)
+};
+&mdio_serdes { status = "disabled"; };

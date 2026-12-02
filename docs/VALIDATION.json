@@ -1,0 +1,43 @@
+{
+  "date": "2026-12-02",
+  "scope": "Public source preview; local cross-compilation and host tests",
+  "kernel": "6.18.55",
+  "wifi_backports": "7.2",
+  "host_tests": {
+    "status": "passed",
+    "GTK_lifecycle_cases": 7,
+    "GTK_negative_control": "Three expected failures in the old key-selector logic",
+    "H2C_mailbox_cases": 48,
+    "NOR_exhaustive_policy_cases": 17890304,
+    "NOR_callback_fault_models": "passed",
+    "native_restart_host_mocks": "passed",
+    "calibration_and_publication_unittests": 7
+  },
+  "cross_compilation": {
+    "usb252_low5_and_board_modules": "passed; five modules built",
+    "usb254_high5_and_board_modules": "passed; five modules built",
+    "pcie_sources_reconstructed_from_public_vendor_baseline": true,
+    "high5_generated_power_table": "Kbuild reformats one generated C file; array bytes remain identical to the prepared input",
+    "compiler_warnings": "Existing vendor and stripped-module metadata warnings remain; warnings-free compilation is not claimed"
+  },
+  "calibration_conversion": {
+    "synthetic_CFG_validation": "passed",
+    "comparison_with_existing_USB_and_two_PCIe_reference_blobs": "Three byte-for-byte matches; no private data exported"
+  },
+  "publication_review": {
+    "automated_source_scan": "passed",
+    "checked_owner_identifiers_donor_MACs_SSH_public_keys_and_local_WiFi_values": "No matches in selected source files",
+    "upstream_copyright_notices": "retained",
+    "initial_Git_history": "unchanged"
+  },
+  "hardware_actions_performed_for_this_preparation": 0,
+  "public_generic_firmware_built": false,
+  "public_generic_firmware_boot_tested": false,
+  "installable_binary_release": false,
+  "limitations": [
+    "Tests use host mocks and an existing prepared OpenWrt build environment",
+    "No complete firmware was rebuilt from a clean checkout",
+    "No new runtime RF, stability, throughput, roaming or upgrade result is established",
+    "The high5 source profile remains separately experimental"
+  ]
+}

@@ -1,0 +1,44 @@
+diff --git a/target/linux/realtek/image/rtl960x.mk b/target/linux/realtek/image/rtl960x.mk
+index 079a2d6..d1b4235 100644
+--- a/target/linux/realtek/image/rtl960x.mk
++++ b/target/linux/realtek/image/rtl960x.mk
+@@ -10,3 +10,14 @@ define Device/bt-pon_bt-g711ax
+   IMAGE/sysupgrade.bin := append-rootfs | pad-rootfs | sysupgrade-tar rootfs=$$$$@ | append-metadata
+ endef
+ TARGET_DEVICES += bt-pon_bt-g711ax
++
++# No persistent image until NOR support and the board wiring are validated.
++define Device/tenda_mw12_ram
++  SOC := rtl9607
++  DEVICE_DTS := rtl9607_tenda_mw12-ram
++  DEVICE_VENDOR := Tenda
++  DEVICE_MODEL := MW12 (experimental RAM-only UART test)
++  $(Device/kernel-lzma)
++  IMAGES :=
++endef
++TARGET_DEVICES += tenda_mw12_ram
+diff --git a/target/linux/realtek/rtl960x/config-6.18 b/target/linux/realtek/rtl960x/config-6.18
+index 8f2babd..3ebd4bf 100644
+--- a/target/linux/realtek/rtl960x/config-6.18
++++ b/target/linux/realtek/rtl960x/config-6.18
+@@ -301,3 +301,7 @@ CONFIG_ZLIB_INFLATE=y
+ CONFIG_ZSTD_COMMON=y
+ CONFIG_ZSTD_COMPRESS=y
+ CONFIG_ZSTD_DECOMPRESS=y
++
++CONFIG_USB_SUPPORT=y
++# CONFIG_PHY_RTK_RTD_USB2PHY is not set
++# CONFIG_PHY_RTK_RTD_USB3PHY is not set
+diff --git a/target/linux/realtek/rtl960x/target.mk b/target/linux/realtek/rtl960x/target.mk
+index 5964ed7..33e568d 100644
+--- a/target/linux/realtek/rtl960x/target.mk
++++ b/target/linux/realtek/rtl960x/target.mk
+@@ -4,7 +4,7 @@ SUBTARGET:=rtl960x
+ CPU_TYPE:=24kc
+ BOARD:=realtek
+ BOARDNAME:=Realtek MIPS RTL960X / RTL8198D
+-FEATURES+=nand source-only
++FEATURES+=nand source-only usb
+ 
+ define Target/Description
+ 	Build firmware images for Realtek RTL960X / RTL8198D based boards.

@@ -1,0 +1,214 @@
+Subject: [PATCH] net: dsa: add isolated MW12 sideband metadata tagger
+
+Keep port selection outside packet bytes with referenced HW_PORT_MUX
+destinations. Restrict activation to the experimental switch DT bool;
+leave rtl_otto unchanged. The GMAC metadata consumer and SG DMA chain
+are separate prerequisites, not part of this patch.
+
+---
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -58,6 +58,7 @@
+ #define DSA_TAG_PROTO_MXL862_VALUE		30
+ #define DSA_TAG_PROTO_MXL862_8021Q_VALUE	31
+ #define DSA_TAG_PROTO_RTL_OTTO_VALUE		32
++#define DSA_TAG_PROTO_RTL960X_META_VALUE		33
+ 
+ enum dsa_tag_protocol {
+ 	DSA_TAG_PROTO_NONE		= DSA_TAG_PROTO_NONE_VALUE,
+@@ -93,6 +94,7 @@
+ 	DSA_TAG_PROTO_MXL862		= DSA_TAG_PROTO_MXL862_VALUE,
+ 	DSA_TAG_PROTO_MXL862_8021Q	= DSA_TAG_PROTO_MXL862_8021Q_VALUE,
+ 	DSA_TAG_PROTO_RTL_OTTO		= DSA_TAG_PROTO_RTL_OTTO_VALUE,
++	DSA_TAG_PROTO_RTL960X_META	= DSA_TAG_PROTO_RTL960X_META_VALUE,
+ };
+ 
+ struct dsa_switch;
+--- a/net/dsa/Makefile
++++ b/net/dsa/Makefile
+@@ -38,6 +38,8 @@
+ obj-$(CONFIG_NET_DSA_TAG_RTL8_4) += tag_rtl8_4.o
+ obj-$(CONFIG_NET_DSA_TAG_RZN1_A5PSW) += tag_rzn1_a5psw.o
+ obj-$(CONFIG_NET_DSA_TAG_RTL_OTTO) += tag_rtl_otto.o
++# Experimental sideband tagger follows its switch driver tristate.
++obj-$(CONFIG_NET_DSA_RTL960X) += tag_rtl960x_meta.o
+ obj-$(CONFIG_NET_DSA_TAG_SJA1105) += tag_sja1105.o
+ obj-$(CONFIG_NET_DSA_TAG_TRAILER) += tag_trailer.o
+ obj-$(CONFIG_NET_DSA_TAG_VSC73XX_8021Q) += tag_vsc73xx_8021q.o
+--- a/drivers/net/dsa/rtl960x/rtl960x_dsa.c
++++ b/drivers/net/dsa/rtl960x/rtl960x_dsa.c
+@@ -182,6 +182,10 @@
+ 							  int port,
+ 							  enum dsa_tag_protocol mp)
+ {
++	/* Enabled only in the MW12 RAM SG experiment DTB. */
++	if (of_property_read_bool(ds->dev->of_node, "tenda,mw12-tx-sg"))
++		return DSA_TAG_PROTO_RTL960X_META;
++
+ 	return DSA_TAG_PROTO_RTL_OTTO;
+ }
+ 
+--- /dev/null
++++ b/net/dsa/tag_rtl960x_meta.c
+@@ -0,0 +1,161 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/* MW12 RAM experiment: port selection is a referenced metadata destination. */
++
++#include <linux/of.h>
++#include <linux/slab.h>
++#include <net/dst_metadata.h>
++
++#include "tag.h"
++
++#define RTL960X_META_NAME	"rtl960x_meta"
++#define RTL960X_META_CPU_PORT	9
++
++struct rtl960x_meta_data {
++	struct metadata_dst *port[RTL960X_META_CPU_PORT];
++};
++
++static void rtl960x_meta_release(struct rtl960x_meta_data *data)
++{
++	int port;
++
++	if (!data)
++		return;
++
++	for (port = 0; port < RTL960X_META_CPU_PORT; port++)
++		if (data->port[port])
++			/* Queued/cloned skbs can still own references to this dst. */
++			dst_release(&data->port[port]->dst);
++	kfree(data);
++}
++
++static int rtl960x_meta_connect(struct dsa_switch *ds)
++{
++	struct dsa_port *dp, *cpu_dp = NULL;
++	struct rtl960x_meta_data *data;
++	struct net_device *conduit;
++	int err = -EOPNOTSUPP;
++
++	if (!of_device_is_compatible(ds->dev->of_node,
++				     "realtek,rtl9607c-switch") ||
++	    !of_property_read_bool(ds->dev->of_node, "tenda,mw12-tx-sg") ||
++	    ds->index != 0)
++		return -EOPNOTSUPP;
++	if (ds->tagger_data)
++		return -EBUSY;
++
++	/* This experiment supports one local switch and GMAC0 on CPU port 9. */
++	dsa_switch_for_each_port(dp, ds) {
++		if (dsa_port_is_dsa(dp))
++			return -EOPNOTSUPP;
++		if (!dsa_port_is_cpu(dp))
++			continue;
++		if (cpu_dp || dp->index != RTL960X_META_CPU_PORT)
++			return -EOPNOTSUPP;
++		cpu_dp = dp;
++	}
++	if (!cpu_dp || !cpu_dp->conduit || cpu_dp->lag)
++		return -EOPNOTSUPP;
++	conduit = cpu_dp->conduit;
++	if (!conduit->dev.parent ||
++	    !of_device_is_compatible(conduit->dev.parent->of_node,
++				     "realtek,rtl9607c-gmac"))
++		return -EOPNOTSUPP;
++	/* The GMAC must opt in before register_netdev(), including for qdiscs. */
++	if (conduit->priv_flags &
++	    (IFF_XMIT_DST_RELEASE | IFF_XMIT_DST_RELEASE_PERM)) {
++		dev_err(ds->dev, "metadata tagger requires GMAC netif_keep_dst\n");
++		return -EINVAL;
++	}
++
++	data = kzalloc(sizeof(*data), GFP_KERNEL);
++	if (!data)
++		return -ENOMEM;
++
++	dsa_switch_for_each_user_port(dp, ds) {
++		struct metadata_dst *md;
++
++		if (dp->index >= RTL960X_META_CPU_PORT ||
++		    dp->cpu_dp != cpu_dp || dp->cpu_port_in_lag ||
++		    dsa_port_to_conduit(dp) != conduit)
++			goto out_release;
++
++		md = metadata_dst_alloc(0, METADATA_HW_PORT_MUX, GFP_KERNEL);
++		if (!md) {
++			err = -ENOMEM;
++			goto out_release;
++		}
++		/* metadata_dst_alloc() does not hold port_info.lower_dev. Bind
++		 * dst.dev before publication; generic dst_destroy() then releases
++		 * this device reference only after the last skb/owner dst put.
++		 */
++		md->dst.dev = conduit;
++		netdev_hold(conduit, &md->dst.dev_tracker, GFP_KERNEL);
++		md->u.port_info.lower_dev = conduit;
++		md->u.port_info.port_id = dp->index;
++		data->port[dp->index] = md;
++	}
++
++	/* Immutable metadata, published before the DSA user devices exist. */
++	ds->tagger_data = data;
++	return 0;
++
++out_release:
++	rtl960x_meta_release(data);
++	return err;
++}
++
++static void rtl960x_meta_disconnect(struct dsa_switch *ds)
++{
++	struct rtl960x_meta_data *data = ds->tagger_data;
++
++	/* DSA has already unregistered its user devices and stopped xmit. */
++	ds->tagger_data = NULL;
++	rtl960x_meta_release(data);
++}
++
++static struct sk_buff *rtl960x_meta_xmit(struct sk_buff *skb,
++					 struct net_device *dev)
++{
++	struct dsa_port *dp = dsa_user_to_port(dev);
++	struct rtl960x_meta_data *data = dp->ds->tagger_data;
++	struct metadata_dst *md;
++
++	if (unlikely(!data || dp->index >= RTL960X_META_CPU_PORT ||
++		     dp->cpu_port_in_lag))
++		return NULL;
++	md = data->port[dp->index];
++	if (unlikely(!md || md->u.port_info.lower_dev !=
++			      dsa_port_to_conduit(dp)))
++		return NULL;
++
++	/* The route has served its purpose. Hold a real reference per skb,
++	 * including packets queued by qdiscs/netpoll or cloned by GSO.
++	 */
++	skb_dst_drop(skb);
++	dst_hold(&md->dst);
++	skb_dst_set(skb, &md->dst);
++	return skb;
++}
++
++static struct sk_buff *rtl960x_meta_rcv(struct sk_buff *skb,
++					struct net_device *dev)
++{
++	/* DSA consumes HW_PORT_MUX RX metadata before calling this fallback.
++	 * An unclassified frame must not be delivered on the conduit.
++	 */
++	return NULL;
++}
++
++static const struct dsa_device_ops rtl960x_meta_ops = {
++	.name		= RTL960X_META_NAME,
++	.proto		= DSA_TAG_PROTO_RTL960X_META,
++	.xmit		= rtl960x_meta_xmit,
++	.rcv		= rtl960x_meta_rcv,
++	.connect	= rtl960x_meta_connect,
++	.disconnect	= rtl960x_meta_disconnect,
++};
++
++MODULE_DESCRIPTION("MW12 RTL9607C DSA sideband metadata tagger");
++MODULE_LICENSE("GPL");
++MODULE_ALIAS_DSA_TAG_DRIVER(DSA_TAG_PROTO_RTL960X_META, RTL960X_META_NAME);
++module_dsa_tag_driver(rtl960x_meta_ops);

@@ -1,0 +1,16 @@
+--- a/core.c
++++ b/core.c
+@@ -9027,7 +9027,12 @@
+ 		val32 = CAM_CMD_POLLING | CAM_CMD_WRITE |
+ 			key->hw_key_idx << CAM_CMD_KEY_SHIFT;
+ 		rtl8xxxu_write32(priv, REG_CAM_CMD, val32);
+-		rtlvif->hw_key_idx = 0xff;
++		/* Removing a station PTK must not discard the AP's GTK selector.
++		 * During GTK rekey, retiring the old slot must preserve the new one.
++		 */
++		if (!(key->flags & IEEE80211_KEY_FLAG_PAIRWISE) &&
++		    rtlvif->hw_key_idx == key->hw_key_idx)
++			rtlvif->hw_key_idx = 0xff;
+ 		clear_bit(key->hw_key_idx, priv->cam_map);
+ 		retval = 0;
+ 		break;
