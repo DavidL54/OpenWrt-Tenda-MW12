@@ -1,29 +1,28 @@
-# Construction des composants
+# Building the components
 
-Ce dépôt reconstruit les composants du portage. Il ne contient pas encore une
-chaîne produisant une image générique complète depuis un clone OpenWrt vierge.
-Les contrôleurs de services, l'assemblage initramfs, les métadonnées de mise à
-jour et le premier démarrage générique restent à intégrer.
+This repository rebuilds the port's components. It does not yet include a
+pipeline that produces a complete generic image from a clean OpenWrt checkout.
+Service controllers, initramfs assembly, upgrade metadata and generic
+first-boot setup still need integration.
 
-## Versions et dépendances
+## Versions and dependencies
 
-- Linux 6.18.55, architecture MIPS big endian, configuration du portage RTL9607C.
-- Backports mac80211 7.2 et leurs vrais symboles `Module.symvers` ou
+- Linux 6.18.55, big-endian MIPS architecture, RTL9607C port configuration.
+- mac80211 backports 7.2 and their actual symbol files, `Module.symvers` or
   `Module.symvers.tmp`.
-- Toolchain OpenWrt MIPS 24kc / musl compatible ; les constructions de référence
-  utilisent GCC 14.4.0.
-- Python 3.10 ou supérieur, Git, make, Perl et un compilateur C hôte.
+- A compatible OpenWrt MIPS 24kc / musl toolchain; reference builds use GCC 14.4.0.
+- Python 3.10 or later, Git, make, Perl and a host C compiler.
 
-Les révisions et empreintes sont dans `sources.lock.json`. Changer le noyau,
-ses options ou les backports impose une nouvelle qualification ABI et matérielle.
-Les empreintes historiques de modules ne sont pas une promesse de reproduction
-binaire : les chemins de compilation et les informations de debug peuvent changer.
+Revisions and checksums are recorded in `sources.lock.json`. Changing the kernel,
+its options or the backports requires renewed ABI and hardware validation.
+Historical module checksums do not guarantee binary reproducibility: build
+paths and debug information may differ.
 
-## Reconstruire les sources PCIe
+## Reconstruct the PCIe sources
 
-Obtenir la révision publique du dépôt GP3000 indiquée dans `sources.lock.json`.
-Le sous-dossier `rtl8192cd` doit contenir les fichiers originaux de cette révision.
-Définir `VENDOR_DRIVER` vers ce sous-dossier, puis :
+Obtain the public GP3000 repository revision specified in `sources.lock.json`.
+The `rtl8192cd` subdirectory must contain that revision's original files.
+Set `VENDOR_DRIVER` to this subdirectory, then run:
 
 ```sh
 python3 scripts/prepare_pcie.py \
@@ -32,24 +31,23 @@ python3 scripts/prepare_pcie.py \
   --profile low5
 ```
 
-Le script vérifie les empreintes de tous les fichiers de la base importée,
-applique le correctif et vérifie chaque fichier modifié. Il ne modifie pas
-l'entrée. Avec un clone Git complet, l'alternative `--vendor "$VENDOR_REPO"`
-utilise directement le commit figé ; un clone partiel peut nécessiter un accès
-réseau pour matérialiser ses objets manquants.
+The script checks every file in the imported baseline, applies the patch and
+verifies each modified file. It leaves the input unchanged. With a complete
+Git clone, the alternative `--vendor "$VENDOR_REPO"` reads the pinned commit
+directly; a partial clone may need network access to fetch missing objects.
 
-Le profil `low5` contient le pilote de la radio basse 5 GHz utilisé dans les
-images de référence, avec remontée des probes. `high5` reconstruit un profil
-distinct pour la radio haute et ses contraintes DFS ; sa présence ne vaut pas
-qualification matérielle de cette variante.
+The `low5` profile contains the driver used for the lower 5 GHz band in the
+reference images, including probe reporting. `high5` reconstructs a separate
+profile for the upper band and its DFS constraints; including this profile
+does not establish hardware validation of that variant.
 
-## Compiler
+## Compile
 
-Préparer les variables suivantes vers ses propres dépendances : `KERNEL_DIR`,
-`BACKPORTS_DIR`, `CROSS_COMPILE` et `STAGING_DIR`. `CROSS_COMPILE` désigne le
-préfixe absolu de la toolchain, se terminant par `mips-openwrt-linux-musl-`.
-Le noyau doit être une **copie de travail inscriptible** d'un environnement
-déjà compilé ; Kbuild peut régénérer des fichiers dans cet environnement.
+Set the following variables to your own dependencies: `KERNEL_DIR`,
+`BACKPORTS_DIR`, `CROSS_COMPILE` and `STAGING_DIR`. `CROSS_COMPILE` is the
+absolute toolchain prefix, ending in `mips-openwrt-linux-musl-`.
+The kernel must be a **writable working copy** of an already compiled build
+environment; Kbuild may regenerate files in that environment.
 
 ```sh
 python3 scripts/build_modules.py \
@@ -62,17 +60,17 @@ python3 scripts/build_modules.py \
   --usb-block 252 -j 4
 ```
 
-Tous les dossiers de sortie doivent être nouveaux et les chemins Kbuild sans
-espaces. `--usb-block 254` prépare l'autre transport USB, en modifiant uniquement
-`writeN_block_size` dans `8192f.c`. Les sources du cœur sont identiques.
-Omettre `--pcie-source` permet de compiler uniquement USB et modules de carte.
+All output directories must be new, and Kbuild paths must contain no spaces.
+`--usb-block 254` prepares the other USB transport profile by changing only
+`writeN_block_size` in `8192f.c`. The core sources are identical.
+Omit `--pcie-source` to build only the USB driver and board modules.
 
-La commande conserve les logs et un inventaire SHA256 dans son dossier de
-sortie. Elle n'installe aucun module et ne construit aucun firmware installable.
-Ne pas charger un module isolé sur une image dont le noyau, les symboles,
-les calibrations et la supervision n'ont pas été vérifiés ensemble.
+The command saves logs and a SHA256 inventory in its output directory.
+It does not install modules or build installable firmware. Do not load an
+isolated module into an image unless its kernel, symbols, calibrations and
+supervision have been verified together.
 
-## Tests et archive publique
+## Tests and public source archive
 
 ```sh
 python3 scripts/test_sources.py
@@ -80,10 +78,10 @@ python3 scripts/check_publication.py
 python3 scripts/package_sources.py
 ```
 
-Les tests exécutent les fonctions réelles du pilote USB contre des mocks,
-incluant un témoin négatif du défaut GTK, 48 cas de boîte H2C, les limites et
-callbacks NOR, le redémarrage et la conversion de données usine synthétiques.
-Ils ne remplacent pas un démarrage et un essai radio sur appareil.
+The tests execute actual USB driver functions against mocks, including a
+negative control for the GTK defect, 48 H2C mailbox cases, NOR boundaries and
+callbacks, restart handling and synthetic factory-data conversion.
+They do not replace device boot and radio tests.
 
-L'archive `dist/` contient seulement les fichiers source contrôlés. Les modules,
-logs, sauvegardes et calibrations générés restent hors de cette archive.
+The archive in `dist/` contains only the reviewed source files. Generated
+modules, logs, backups and calibrations are excluded from this archive.

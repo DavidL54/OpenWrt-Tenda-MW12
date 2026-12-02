@@ -1,34 +1,34 @@
-# Matériel et flash
+# Hardware and flash
 
-La carte étudiée utilise un RTL9607C à 900 MHz, 256 Mio de RAM et une NOR SPI
-de 16 Mio. Les radios sont une RTL8192FU USB en 2,4 GHz et deux RTL8812FE PCIe
-en 5 GHz. La console de développement utilise 115200 bauds, 8N1.
+The investigated board uses a 900 MHz RTL9607C, 256 MiB of RAM and 16 MiB of
+SPI NOR flash. Its radios are one RTL8192FU USB device for 2.4 GHz and two
+RTL8812FE PCIe devices for 5 GHz. The development console uses 115200 baud, 8N1.
 
-| Zone NOR | Utilisation dans les images de développement |
+| NOR region | Use in development images |
 |---|---|
-| `0x000000–0x04ffff` | U-Boot, environnement et BSP ; protégés |
-| `0x050000–0xe8ffff` | Enveloppe Tenda, noyau et initramfs |
-| `0xe90000–0xe9ffff` | Journal de configuration, slot 0 |
-| `0xea0000–0xeaffff` | Journal de configuration, slot 1 |
-| `0xeb0000–0xffffff` | LOG/CFM/CFG et données usine ; protégés |
+| `0x000000–0x04ffff` | U-Boot, environment and BSP; protected |
+| `0x050000–0xe8ffff` | Tenda wrapper, kernel and initramfs |
+| `0xe90000–0xe9ffff` | Configuration journal, slot 0 |
+| `0xea0000–0xeaffff` | Configuration journal, slot 1 |
+| `0xeb0000–0xffffff` | LOG/CFM/CFG and factory data; protected |
 
-Cette carte est celle du format de développement. Les slots de configuration
-ne doivent pas être supposés libres dans un firmware Tenda quelconque.
+This map describes the development image format. The configuration slots must
+not be assumed to be unused in an arbitrary Tenda firmware image.
 
-Le pilote NOR contient une seconde barrière dans ses callbacks : une mutation
-doit rester entièrement dans une région permise. Les tests parcourent chaque
-adresse, les limites, les débordements, les protections et les erreurs de
-programmation/relecture. Le pilote ne désactive pas les protections du composant.
-Les identifiants NOR pris en charge sont W25Q128 (`ef4018`) et BH25Q128 (`684018`).
+The NOR driver enforces a second boundary check in its callbacks: each write
+or erase operation must remain entirely within an allowed region. Tests cover
+every address, boundaries, overflows, protection settings and programming or
+readback errors. The driver does not disable the flash chip's protections.
+Supported NOR identifiers are W25Q128 (`ef4018`) and BH25Q128 (`684018`).
 
-Le stockage ne fournit pas deux banques de firmware. Une coupure pendant une
-écriture peut nécessiter une récupération physique. Aucun flasheur générique
-ou parcours de récupération universel n'est fourni ici.
+Storage does not provide two firmware banks. A power loss during a write may
+require physical recovery. No generic flashing tool or universal recovery
+procedure is provided here.
 
-La garde DMA est exécutée avant le transfert U-Boot vers Linux pour arrêter
-l'activité du GMAC. Le gestionnaire de redémarrage natif n'écrit pas de registre
-au chargement ; il enregistre le callback utilisé lors du redémarrage du noyau.
+The DMA guard runs before the U-Boot-to-Linux handoff to stop GMAC activity.
+The native restart handler does not write registers when loaded; it registers
+the callback used during a kernel restart.
 
-Les correctifs de noyau sont des éléments d'intégration séparés. Le patch du
-tagger DSA et celui NAPI visent leurs bases de développement respectives ; ils
-ne constituent pas une série automatiquement applicable à un noyau vierge.
+The kernel patches are separate integration components. The DSA tagger and NAPI
+patches target their respective development baselines; they do not form a patch
+series that can be automatically applied to a clean kernel.

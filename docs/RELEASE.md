@@ -1,53 +1,51 @@
-# Préparation d'une version installable
+# Preparing an installable release
 
-## État de cette préparation
+## Current preparation status
 
-Il s'agit d'une **préversion des sources**, avec reconstruction des composants,
-et non d'une image universelle à flasher. Les six démarrages GTK011 consignés
-le 1er décembre 2026 concernent des images individuelles et ne constituent pas
-un essai de l'archive publique.
+This is a **source preview** with component reconstruction, not a universal
+image ready to flash. The six GTK011 boots recorded on December 1, 2026 used
+device-specific images and do not constitute a test of the public archive.
 
-Les preuves brutes restent privées : elles contiennent des identités d'appareil,
-des configurations et des informations réseau. Leur synthèse est donnée dans
-le README, sans publication de leurs contenus.
+Raw evidence remains private because it contains device identities,
+configurations and network information. Findings are summarized in the README
+without publishing the underlying data.
 
-## Travail nécessaire pour le firmware générique
+## Work required for generic firmware
 
-1. Intégrer la cible complète au build OpenWrt : noyau, DTS, initramfs, modules,
-   firmwares radio redistribuables et services. Figer aussi les feeds et options
-   nécessaires, puis reconstruire depuis un environnement propre.
-2. Lire l'identité et les calibrations de l'appareil cible au premier démarrage,
-   sans importer de MAC, clé SSH, clé Wi-Fi ou identité de borne d'un donneur.
-   Le premier profil UART du dépôt désactive Ethernet pour cette raison.
-3. Créer une configuration initiale générique, les clés hôte localement et un
-   parcours de configuration Wi-Fi propre à chaque installation. Les outils de
-   supervision et de mise à jour doivent accepter ces nouvelles identités.
-4. Adapter et qualifier les métadonnées d'upgrade, la conservation de
-   configuration et le format initial depuis Tenda. Le dépôt ne fournit pas
-   actuellement l'outil d'upgrade complet ni un fichier utilisable dans LuCI.
-5. Tester une image fraîche sur matériel : démarrage UART/RAM, Ethernet,
-   association et trafic WPA2 sur les bandes, perte de liaison, redémarrage,
-   conservation des données usine, mise à jour et récupération. Vérifier
-   séparément les profils USB 252/254 et la radio haute avec DFS.
-6. Vérifier les licences de chaque firmware radio ajouté, les sources
-   correspondantes, l'absence de données personnelles dans l'image décompressée
-   et dans les métadonnées de compilation. Publier ensuite les empreintes et
-   les résultats propres à cette image.
+1. Integrate the complete target into the OpenWrt build: kernel, DTS, initramfs,
+   modules, redistributable radio firmware and services. Pin the required feeds
+   and options, then rebuild in a clean environment.
+2. Read the target device's identity and calibrations on first boot without
+   importing a donor's MAC addresses, SSH keys, Wi-Fi keys or node identity.
+   The initial UART profile in this repository disables Ethernet for this reason.
+3. Create a generic initial configuration, generate host keys locally and provide
+   Wi-Fi setup for each installation. Supervision and upgrade tools must support
+   these new identities.
+4. Adapt and validate upgrade metadata, configuration preservation and the
+   initial installation format for migration from Tenda firmware. The repository
+   does not currently provide the complete upgrade tool or an image usable in LuCI.
+5. Test a fresh image on hardware: UART/RAM boot, Ethernet, WPA2 association and
+   traffic on the supported bands, link loss, restart, factory-data preservation,
+   upgrades and recovery. Verify USB profiles 252/254 and the upper-band radio
+   with DFS separately.
+6. Check the licenses and corresponding sources for each added radio firmware
+   file, and verify that the decompressed image and build metadata contain no
+   personal data. Then publish checksums and results specific to that image.
 
-Ces étapes ne sont pas marquées accomplies par des tests de composants hôte.
-La version GTK011 corrige la durée de vie du sélecteur GTK et le contrôle de
-boîte H2C ; elle ne démontre pas à elle seule une résolution des incidents DHCP
-ou de toutes les pertes de connectivité observées.
+Host component tests do not establish that these steps are complete.
+GTK011 fixes the GTK selector lifetime and H2C mailbox checks; this alone does
+not demonstrate that DHCP incidents or all observed connectivity losses have
+been resolved.
 
-## Confidentialité du dépôt
+## Repository privacy
 
-L'export utilise une sélection explicite de code et reconstruit les patchs depuis
-les sources publiques. Le contrôle automatique rejette notamment les clés, les
-chemins personnels, les IPv4 privées et les fichiers binaires sensibles. Une
-revue des identifiants du réseau d'origine complète cette recherche ; une
-recherche par motifs seule ne prouve pas l'absence de tout secret imaginable.
+The export uses an explicit selection of code and reconstructs patches from
+public sources. Automated checks reject keys, personal paths, private IPv4
+addresses and sensitive binary files, among other items. A review of identifiers
+from the original network supplements these checks; pattern matching alone
+cannot prove the absence of every possible secret.
 
-Les notices et coordonnées déjà présentes dans les licences des auteurs amont
-sont conservées. Aucune identité personnelle du propriétaire n'est ajoutée aux
-nouveaux fichiers. L'historique Git initial et le nom du compte hébergeant le
-dépôt sont indépendants du contenu source préparé ici.
+Notices and contact information already present in upstream authors' licenses
+are retained. No personal identity of the owner is added to new files. The
+initial Git history and hosting account name are separate from the source
+content prepared here.
